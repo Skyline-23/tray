@@ -68,10 +68,10 @@ int tray_init(struct tray *tray) {
   AppDelegate *delegate = [[AppDelegate alloc] init];
   app = [NSApplication sharedApplication];
   [app setDelegate:delegate];
+  [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
   statusBar = [NSStatusBar systemStatusBar];
   statusItem = [statusBar statusItemWithLength:NSVariableStatusItemLength];
   tray_update(tray);
-  [app activateIgnoringOtherApps:TRUE];
   return 0;
 }
 
@@ -103,5 +103,8 @@ void tray_update(struct tray *tray) {
 }
 
 void tray_exit(void) {
-  [app terminate:app];
+  if (statusItem != nil) {
+    [statusBar removeStatusItem:statusItem];
+    statusItem = nil;
+  }
 }
