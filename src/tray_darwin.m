@@ -24,6 +24,9 @@
 - (IBAction)menuCallback:(id)sender;
 @end
 
+@interface TrayNotificationDelegate: NSObject <NSUserNotificationCenterDelegate>
+@end
+
 @implementation AppDelegate {
 }
 
@@ -36,9 +39,28 @@
 
 @end
 
+static void (*notificationCallback)(void);
+
+@implementation TrayNotificationDelegate
+
+- (BOOL)userNotificationCenter:(NSUserNotificationCenter *)center shouldPresentNotification:(NSUserNotification *)notification {
+  return YES;
+}
+
+- (void)userNotificationCenter:(NSUserNotificationCenter *)center didActivateNotification:(NSUserNotification *)notification {
+  (void) center;
+  (void) notification;
+  if (notificationCallback != NULL) {
+    notificationCallback();
+  }
+}
+
+@end
+
 static NSApplication *app;
 static NSStatusBar *statusBar;
 static NSStatusItem *statusItem;
+static TrayNotificationDelegate *notificationDelegate;
 
 static NSMenu *_tray_menu(struct tray_menu *m) {
   NSMenu *menu = [[NSMenu alloc] init];
@@ -69,6 +91,8 @@ int tray_init(struct tray *tray) {
   app = [NSApplication sharedApplication];
   [app setDelegate:delegate];
   [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
+  notificationDelegate = [[TrayNotificationDelegate alloc] init];
+  [[NSUserNotificationCenter defaultUserNotificationCenter] setDelegate:notificationDelegate];
   statusBar = [NSStatusBar systemStatusBar];
   statusItem = [statusBar statusItemWithLength:NSVariableStatusItemLength];
   tray_update(tray);
@@ -100,6 +124,16 @@ void tray_update(struct tray *tray) {
     statusItem.button.title = @"A";
   }
   [statusItem setMenu:_tray_menu(tray->menu)];
+
+  if (tray->notification_title != NULL && tray->notification_text != NULL) {
+    NSUserNotification *notification = [[NSUserNotification alloc] init];
+    notification.title = [NSString stringWithUTF8String:tray->notification_title];
+    notification.informativeText = [NSString stringWithUTF8String:tray->notification_text];
+    notification.soundName = NSUserNotificationDefaultSoundName;
+    notification.hasActionButton = NO;
+    notificationCallback = tray->notification_cb;
+    [[NSUserNotificationCenter defaultUserNotificationCenter] deliverNotification:notification];
+  }
 }
 
 void tray_exit(void) {
@@ -107,4 +141,8 @@ void tray_exit(void) {
     [statusBar removeStatusItem:statusItem];
     statusItem = nil;
   }
+  [[NSUserNotificationCenter defaultUserNotificationCenter] removeAllDeliveredNotifications];
+  [[NSUserNotificationCenter defaultUserNotificationCenter] setDelegate:nil];
+  notificationDelegate = nil;
+  notificationCallback = NULL;
 }
