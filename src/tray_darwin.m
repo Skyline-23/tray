@@ -7,6 +7,7 @@
 
 // lib includes
 #include <Cocoa/Cocoa.h>
+#include <UserNotifications/UserNotifications.h>
 
 // local includes
 #include "tray.h"
@@ -24,7 +25,7 @@
 - (IBAction)menuCallback:(id)sender;
 @end
 
-@interface TrayNotificationDelegate: NSObject <NSUserNotificationCenterDelegate>
+@interface TrayNotificationDelegate: NSObject <UNUserNotificationCenterDelegate>
 @end
 
 @implementation AppDelegate {
@@ -43,15 +44,26 @@ static void (*notificationCallback)(void);
 
 @implementation TrayNotificationDelegate
 
-- (BOOL)userNotificationCenter:(NSUserNotificationCenter *)center shouldPresentNotification:(NSUserNotification *)notification {
-  return YES;
-}
-
-- (void)userNotificationCenter:(NSUserNotificationCenter *)center didActivateNotification:(NSUserNotification *)notification {
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions options))completionHandler {
   (void) center;
   (void) notification;
+  if (completionHandler != nil) {
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionSound);
+  }
+}
+
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+didReceiveNotificationResponse:(UNNotificationResponse *)response
+         withCompletionHandler:(void (^)(void))completionHandler {
+  (void) center;
+  (void) response;
   if (notificationCallback != NULL) {
     notificationCallback();
+  }
+  if (completionHandler != nil) {
+    completionHandler();
   }
 }
 
@@ -92,7 +104,11 @@ int tray_init(struct tray *tray) {
   [app setDelegate:delegate];
   [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
   notificationDelegate = [[TrayNotificationDelegate alloc] init];
-  [[NSUserNotificationCenter defaultUserNotificationCenter] setDelegate:notificationDelegate];
+  UNUserNotificationCenter *notificationCenter = [UNUserNotificationCenter currentNotificationCenter];
+  [notificationCenter setDelegate:notificationDelegate];
+  [notificationCenter requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                                    completionHandler:^(__unused BOOL granted, __unused NSError *error) {
+                                    }];
   statusBar = [NSStatusBar systemStatusBar];
   statusItem = [statusBar statusItemWithLength:NSVariableStatusItemLength];
   tray_update(tray);
@@ -126,13 +142,22 @@ void tray_update(struct tray *tray) {
   [statusItem setMenu:_tray_menu(tray->menu)];
 
   if (tray->notification_title != NULL && tray->notification_text != NULL) {
-    NSUserNotification *notification = [[NSUserNotification alloc] init];
-    notification.title = [NSString stringWithUTF8String:tray->notification_title];
-    notification.informativeText = [NSString stringWithUTF8String:tray->notification_text];
-    notification.soundName = NSUserNotificationDefaultSoundName;
-    notification.hasActionButton = NO;
     notificationCallback = tray->notification_cb;
-    [[NSUserNotificationCenter defaultUserNotificationCenter] deliverNotification:notification];
+
+    UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+    content.title = [NSString stringWithUTF8String:tray->notification_title];
+    content.body = [NSString stringWithUTF8String:tray->notification_text];
+    content.sound = [UNNotificationSound defaultSound];
+
+    NSString *requestIdentifier = [[NSUUID UUID] UUIDString];
+    UNNotificationRequest *request =
+      [UNNotificationRequest requestWithIdentifier:requestIdentifier
+                                           content:content
+                                           trigger:nil];
+    [[UNUserNotificationCenter currentNotificationCenter]
+      addNotificationRequest:request
+       withCompletionHandler:^(__unused NSError *error) {
+       }];
   }
 }
 
@@ -141,8 +166,10 @@ void tray_exit(void) {
     [statusBar removeStatusItem:statusItem];
     statusItem = nil;
   }
-  [[NSUserNotificationCenter defaultUserNotificationCenter] removeAllDeliveredNotifications];
-  [[NSUserNotificationCenter defaultUserNotificationCenter] setDelegate:nil];
+  UNUserNotificationCenter *notificationCenter = [UNUserNotificationCenter currentNotificationCenter];
+  [notificationCenter removeAllPendingNotificationRequests];
+  [notificationCenter removeAllDeliveredNotifications];
+  [notificationCenter setDelegate:nil];
   notificationDelegate = nil;
   notificationCallback = NULL;
 }
